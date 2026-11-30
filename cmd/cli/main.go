@@ -19,6 +19,13 @@ type Column struct {
 	IsNullable bool
 }
 
+type Key struct {
+	KeyName string
+
+	Table   string
+	Columns []string
+}
+
 type ForeignKey struct {
 	KeyName string
 
@@ -33,6 +40,8 @@ type Table struct {
 	Name        string
 	Columns     []Column
 	ForeignKeys []ForeignKey
+	PrimaryKey  []string
+	UniqueKeys  [][]string
 }
 
 func main() {
@@ -125,7 +134,44 @@ func getTablesList(ctx context.Context, pool *pgxpool.Pool) (map[string]*Table, 
 	}
 	attachForeignKeys(tables, foreignKeys)
 
+	primaryKeys, err := getPrimaryKeys(ctx, pool)
+	if err != nil {
+		return nil, fmt.Errorf("failed on getting primary key list: %w", err)
+	}
+	attachPrimaryKeys(tables, primaryKeys)
+
+	uniqueKeys, err := getUniqueKeys(ctx, pool)
+	if err != nil {
+		return nil, fmt.Errorf("failed on getting unique key list: %w", err)
+	}
+	attachUniqueKeys(tables, uniqueKeys)
+
 	return tables, nil
+}
+
+func getPrimaryKeys(ctx context.Context, pool *pgxpool.Pool) (map[string][]Key, error) {
+	return getKeys(ctx, pool, "PRIMARY KEY")
+}
+func getUniqueKeys(ctx context.Context, pool *pgxpool.Pool) (map[string][]Key, error) {
+	return getKeys(ctx, pool, "UNIQUE")
+}
+
+func attachPrimaryKeys(tables map[string]*Table, keys map[string][]Key) {
+	for tableName, list := range keys {
+		if table, found := tables[tableName]; found && len(list) > 0 {
+			table.PrimaryKey = list[0].Columns
+		}
+	}
+}
+
+func attachUniqueKeys(tables map[string]*Table, keys map[string][]Key) {
+	for tableName, list := range keys {
+		if table, found := tables[tableName]; found {
+			for _, key := range list {
+				table.UniqueKeys = append(table.UniqueKeys, key.Columns)
+			}
+		}
+	}
 }
 
 func getAllColumns(ctx context.Context, pool *pgxpool.Pool) ([]TableColumn, error) {
@@ -158,6 +204,78 @@ func getAllColumns(ctx context.Context, pool *pgxpool.Pool) ([]TableColumn, erro
 	}
 
 	return columns, nil
+}
+
+type keyRow struct {
+	KeyName string
+	Table   string
+	Column  string
+}
+
+func groupKeys(rows []keyRow) map[string][]Key {
+	type keyID struct {
+		table string
+		name  string
+	}
+
+	keys := make(map[string][]Key)
+	index := make(map[keyID]int)
+
+	for _, row := range rows {
+
+		id := keyID{table: row.Table, name: row.KeyName}
+		i, found := index[id]
+		if !found {
+			i = len(keys[row.Table])
+			index[id] = i
+			keys[row.Table] = append(keys[row.Table], Key{
+				KeyName: row.KeyName,
+				Table:   row.Table,
+			})
+		}
+		fk := &keys[row.Table][i]
+		fk.Columns = append(fk.Columns, row.Column)
+	}
+
+	return keys
+}
+
+func getKeys(ctx context.Context, pool *pgxpool.Pool, constraintType string) (map[string][]Key, error) {
+	rows, err := pool.Query(ctx, `
+	SELECT 
+		tc.constraint_name, 
+		tc.table_name, 
+		kcu.column_name
+	FROM information_schema.table_constraints AS tc
+	JOIN information_schema.key_column_usage AS kcu
+		ON kcu.constraint_name = tc.constraint_name
+		AND kcu.constraint_schema = tc.constraint_schema
+		AND kcu.table_name = tc.table_name
+	WHERE tc.constraint_type = $1
+		AND tc.table_schema = 'public'
+	ORDER BY 
+		tc.constraint_name, 
+		kcu.ordinal_position;`, constraintType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var keys []keyRow
+
+	for rows.Next() {
+		var key keyRow
+		if err := rows.Scan(&key.KeyName, &key.Table, &key.Column); err != nil {
+			return nil, err
+		}
+
+		keys = append(keys, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return groupKeys(keys), nil
 }
 
 func getForeignKeys(ctx context.Context, pool *pgxpool.Pool) (map[string][]ForeignKey, error) {
@@ -260,18 +378,18 @@ func printMermaid(w io.Writer, tables map[string]*Table) error {
 			return err
 		}
 		for _, column := range table.Columns {
-			_, err = fmt.Fprintf(w, "\t\t%s", normalizeDataType(column.DataType))
-			if err != nil {
-				return err
-			}
+			var b strings.Builder
+			b.WriteString(normalizeDataType(column.DataType))
 			if column.IsNullable {
-				_, err = fmt.Fprint(w, "?")
-				if err != nil {
-					return err
-				}
+				b.WriteString("?")
 			}
-			_, err = fmt.Fprintf(w, " %s\n", column.Name)
-			if err != nil {
+			b.WriteString(" ")
+			b.WriteString(column.Name)
+			if keys := columnKeys(table, column); len(keys) > 0 {
+				b.WriteString(" ")
+				b.WriteString(strings.Join(keys, ","))
+			}
+			if _, err := fmt.Fprintf(w, "\t\t%s\n", b.String()); err != nil {
 				return err
 			}
 		}
@@ -281,4 +399,35 @@ func printMermaid(w io.Writer, tables map[string]*Table) error {
 		}
 	}
 	return nil
+}
+
+func columnKeys(table *Table, column Column) []string {
+	var keys []string
+	if slices.Contains(table.PrimaryKey, column.Name) {
+		keys = append(keys, "PK")
+	}
+	if isForeignKeyColumn(table, column.Name) {
+		keys = append(keys, "FK")
+	}
+	if isUniqueKeyColumn(table, column.Name) {
+		keys = append(keys, "UK")
+	}
+	return keys
+}
+
+func isForeignKeyColumn(table *Table, name string) bool {
+	for _, fk := range table.ForeignKeys {
+		if slices.Contains(fk.Columns, name) {
+			return true
+		}
+	}
+	return false
+}
+func isUniqueKeyColumn(table *Table, name string) bool {
+	for _, keys := range table.UniqueKeys {
+		if slices.Contains(keys, name) {
+			return true
+		}
+	}
+	return false
 }

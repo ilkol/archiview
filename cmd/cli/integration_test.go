@@ -113,3 +113,37 @@ func TestGetAllColumnsNullable(t *testing.T) {
 		t.Errorf("nullable по колонкам = %v, want %v", got, want)
 	}
 }
+
+func TestGetTablesListKeys(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+
+	createTestTables(t, pool,
+		`DROP TABLE IF EXISTS keyed_columns`,
+		`CREATE TABLE keyed_columns (
+			a int,
+			b int,
+			c text,
+			PRIMARY KEY (a, b),
+			CONSTRAINT uq_ac UNIQUE (a, c),
+			CONSTRAINT uq_c UNIQUE (c)
+		);`)
+
+	tables, err := getTablesList(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, found := tables["keyed_columns"]
+	if !found {
+		t.Fatal("таблица keyed_columns не найдена")
+	}
+
+	if want := []string{"a", "b"}; !reflect.DeepEqual(table.PrimaryKey, want) {
+		t.Errorf("PrimaryKey = %v, want %v", table.PrimaryKey, want)
+	}
+
+	want := [][]string{{"a", "c"}, {"c"}}
+	if !reflect.DeepEqual(table.UniqueKeys, want) {
+		t.Errorf("UniqueKeys = %v, want %v", table.UniqueKeys, want)
+	}
+}

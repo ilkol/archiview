@@ -1,0 +1,10 @@
+erDiagram
+	users ||--o{ orders : refs
+	orders {
+		integer id PK
+		uuid user_id FK
+	}
+	users {
+		uuid id PK
+		varchar? email UK
+	}
