@@ -1,5 +1,5 @@
 erDiagram
-	users ||--o{ orders : refs
+	users ||..o{ orders : fk_orders_user
 	orders {
 		integer id PK
 		uuid user_id FK

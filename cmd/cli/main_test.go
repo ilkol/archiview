@@ -330,7 +330,7 @@ func TestPrintMermaid(t *testing.T) {
 				},
 			},
 			want: "erDiagram\n" +
-				"\tusers ||--o{ orders : refs\n" +
+				"\tusers ||..o{ orders : fk_orders_user\n" +
 				"\torders {\n" +
 				"\t\tinteger id\n" +
 				"\t\tinteger user_id FK\n" +
@@ -343,7 +343,7 @@ func TestPrintMermaid(t *testing.T) {
 			name:   "маркеры PK, FK и UK",
 			tables: newKeyedSchema(),
 			want: "erDiagram\n" +
-				"\tusers ||--o{ orders : refs\n" +
+				"\tusers ||..o{ orders : fk_orders_user\n" +
 				"\torders {\n" +
 				"\t\tinteger id PK\n" +
 				"\t\tuuid user_id FK\n" +
@@ -351,6 +351,67 @@ func TestPrintMermaid(t *testing.T) {
 				"\tusers {\n" +
 				"\t\tuuid id PK\n" +
 				"\t\tvarchar? email UK\n" +
+				"\t}\n",
+		},
+		{
+			name: "необязательная связь по nullable-колонке",
+			tables: map[string]*Table{
+				"users": {Name: "users", Columns: []Column{{Name: "id", DataType: "integer"}}, PrimaryKey: []string{"id"}},
+				"orders": {
+					Name: "orders",
+					Columns: []Column{
+						{Name: "id", DataType: "integer"},
+						{Name: "user_id", DataType: "integer", IsNullable: true},
+					},
+					PrimaryKey: []string{"id"},
+					ForeignKeys: []ForeignKey{{
+						KeyName:        "fk_orders_user",
+						Table:          "orders",
+						Columns:        []string{"user_id"},
+						ForeignTable:   "users",
+						ForeignColumns: []string{"id"},
+					}},
+				},
+			},
+			want: "erDiagram\n" +
+				"\tusers |o..o{ orders : fk_orders_user\n" +
+				"\torders {\n" +
+				"\t\tinteger id PK\n" +
+				"\t\tinteger? user_id FK\n" +
+				"\t}\n" +
+				"\tusers {\n" +
+				"\t\tinteger id PK\n" +
+				"\t}\n",
+		},
+		{
+			name: "связь один к одному по уникальному ключу",
+			tables: map[string]*Table{
+				"users": {Name: "users", Columns: []Column{{Name: "id", DataType: "integer"}}, PrimaryKey: []string{"id"}},
+				"profiles": {
+					Name: "profiles",
+					Columns: []Column{
+						{Name: "id", DataType: "integer"},
+						{Name: "user_id", DataType: "integer"},
+					},
+					PrimaryKey: []string{"id"},
+					UniqueKeys: [][]string{{"user_id"}},
+					ForeignKeys: []ForeignKey{{
+						KeyName:        "fk_profiles_user",
+						Table:          "profiles",
+						Columns:        []string{"user_id"},
+						ForeignTable:   "users",
+						ForeignColumns: []string{"id"},
+					}},
+				},
+			},
+			want: "erDiagram\n" +
+				"\tusers ||..o| profiles : fk_profiles_user\n" +
+				"\tprofiles {\n" +
+				"\t\tinteger id PK\n" +
+				"\t\tinteger user_id FK,UK\n" +
+				"\t}\n" +
+				"\tusers {\n" +
+				"\t\tinteger id PK\n" +
 				"\t}\n",
 		},
 		{
@@ -381,7 +442,7 @@ func TestPrintMermaid(t *testing.T) {
 				},
 			},
 			want: "erDiagram\n" +
-				"\tstock ||--o{ order_items : refs\n" +
+				"\tstock ||--o| order_items : order_items_pkey\n" +
 				"\torder_items {\n" +
 				"\t\tinteger order_id PK,FK\n" +
 				"\t\tinteger product_id PK,FK\n" +
@@ -422,6 +483,110 @@ func TestPrintMermaid(t *testing.T) {
 				if buf.String() != tt.want {
 					t.Fatalf("запуск %d: вывод\n%s\nожидалось\n%s", i, buf.String(), tt.want)
 				}
+			}
+		})
+	}
+}
+
+func TestRelationLine(t *testing.T) {
+	fk := ForeignKey{
+		KeyName:        "fk_orders_user",
+		Table:          "orders",
+		Columns:        []string{"user_id"},
+		ForeignTable:   "users",
+		ForeignColumns: []string{"id"},
+	}
+
+	tests := []struct {
+		name  string
+		table *Table
+		fk    ForeignKey
+		want  string
+	}{
+		{
+			name: "обязательная связь без уникальности",
+			table: &Table{
+				Name:       "orders",
+				PrimaryKey: []string{"id"},
+				Columns:    []Column{{Name: "id"}, {Name: "user_id"}},
+			},
+			fk:   fk,
+			want: "users ||..o{ orders : fk_orders_user",
+		},
+		{
+			name: "необязательная связь по nullable",
+			table: &Table{
+				Name:       "orders",
+				PrimaryKey: []string{"id"},
+				Columns:    []Column{{Name: "id"}, {Name: "user_id", IsNullable: true}},
+			},
+			fk:   fk,
+			want: "users |o..o{ orders : fk_orders_user",
+		},
+		{
+			name: "один к одному по первичному ключу",
+			table: &Table{
+				Name:       "orders",
+				PrimaryKey: []string{"user_id"},
+				Columns:    []Column{{Name: "user_id"}},
+			},
+			fk:   fk,
+			want: "users ||--o| orders : fk_orders_user",
+		},
+		{
+			name: "один к одному по уникальному ключу",
+			table: &Table{
+				Name:       "orders",
+				PrimaryKey: []string{"id"},
+				UniqueKeys: [][]string{{"user_id"}},
+				Columns:    []Column{{Name: "id"}, {Name: "user_id"}},
+			},
+			fk:   fk,
+			want: "users ||..o| orders : fk_orders_user",
+		},
+		{
+			name: "необязательная связь один к одному",
+			table: &Table{
+				Name:       "orders",
+				PrimaryKey: []string{"id"},
+				UniqueKeys: [][]string{{"user_id"}},
+				Columns:    []Column{{Name: "id"}, {Name: "user_id", IsNullable: true}},
+			},
+			fk:   fk,
+			want: "users |o..o| orders : fk_orders_user",
+		},
+		{
+			name: "составной ключ входит в первичный",
+			table: &Table{
+				Name:       "order_items",
+				PrimaryKey: []string{"order_id", "product_id"},
+				Columns:    []Column{{Name: "order_id"}, {Name: "product_id"}},
+			},
+			fk: ForeignKey{
+				KeyName:        "fk_items_stock",
+				Table:          "order_items",
+				Columns:        []string{"order_id", "product_id"},
+				ForeignTable:   "stock",
+				ForeignColumns: []string{"order_id", "product_id"},
+			},
+			want: "stock ||--o| order_items : fk_items_stock",
+		},
+		{
+			name: "без имени ограничения подпись из колонок",
+			table: &Table{
+				Name:       "orders",
+				PrimaryKey: []string{"id"},
+				Columns:    []Column{{Name: "id"}, {Name: "user_id"}},
+			},
+			fk:   ForeignKey{Table: "orders", Columns: []string{"user_id"}, ForeignTable: "users"},
+			want: "users ||..o{ orders : user_id",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := relationLine(tt.table, tt.fk); got != tt.want {
+				t.Errorf("relationLine() = %q, want %q", got, tt.want)
 			}
 		})
 	}

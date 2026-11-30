@@ -367,7 +367,7 @@ func printMermaid(w io.Writer, tables map[string]*Table) error {
 		table := tables[name]
 
 		for _, fk := range table.ForeignKeys {
-			_, err = fmt.Fprintf(w, "\t%s ||--o{ %s : refs\n", fk.ForeignTable, fk.Table)
+			_, err = fmt.Fprintf(w, "\t%s\n", relationLine(table, fk))
 			if err != nil {
 				return err
 			}
@@ -399,6 +399,88 @@ func printMermaid(w io.Writer, tables map[string]*Table) error {
 		}
 	}
 	return nil
+}
+
+// relationLine описывает связь в синтаксисе Mermaid:
+func relationLine(table *Table, fk ForeignKey) string {
+	left := "||"
+	if fkIsOptional(table, fk) {
+		left = "|o"
+	}
+
+	relation := ".."
+	if fkIsIdentifying(table, fk) {
+		relation = "--"
+	}
+
+	right := "o{"
+	if fkIsUnique(table, fk) {
+		right = "o|"
+	}
+
+	label := fk.KeyName
+	if label == "" {
+		label = strings.Join(fk.Columns, ",")
+	}
+
+	return fmt.Sprintf("%s %s%s%s %s : %s", fk.ForeignTable, left, relation, right, fk.Table, label)
+}
+
+// fkIsOptional определяет является ли связь обязательной
+// Связь необязательная, если хотя бы одна колонка ключа может быть NULL.
+func fkIsOptional(table *Table, fk ForeignKey) bool {
+	for _, name := range fk.Columns {
+		if columnIsNullable(table, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func columnIsNullable(table *Table, name string) bool {
+	for _, column := range table.Columns {
+		if column.Name == name {
+			return column.IsNullable
+		}
+	}
+	return false
+}
+
+// fkIsIdentifying: внешний ключ входит в первичный ключ дочерней таблицы.
+func fkIsIdentifying(table *Table, fk ForeignKey) bool {
+	return columnsCover(table.PrimaryKey, fk.Columns)
+}
+
+// fkIsUnique: связь один к одному, если колонки ключа содержат все колонки
+// первичного или уникального ключа, то есть каждая строка ссылается на одну.
+func fkIsUnique(table *Table, fk ForeignKey) bool {
+	if columnsCover(table.PrimaryKey, fk.Columns) {
+		return true
+	}
+	for _, key := range table.UniqueKeys {
+		if columnsCover(key, fk.Columns) {
+			return true
+		}
+	}
+	return false
+}
+
+// columnsCover сообщает, что все колонки set присутствуют в cols.
+func columnsCover(set, cols []string) bool {
+	if len(set) == 0 {
+		return false
+	}
+
+	in := make(map[string]struct{}, len(cols))
+	for _, name := range cols {
+		in[name] = struct{}{}
+	}
+	for _, name := range set {
+		if _, found := in[name]; !found {
+			return false
+		}
+	}
+	return true
 }
 
 func columnKeys(table *Table, column Column) []string {
