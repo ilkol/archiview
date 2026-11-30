@@ -4,8 +4,11 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -68,14 +71,8 @@ func main() {
 		log.Fatalf("failed to build table list %v", err)
 	}
 
-	for _, table := range tables {
-		fmt.Printf("--- %v ---\n", table.Name)
-
-		for _, column := range table.Columns {
-			fmt.Printf("%v: %v\n", column.Name, column.DataType)
-		}
-
-		fmt.Print("------\n\n")
+	if err := printMermaid(os.Stdout, tables); err != nil {
+		log.Fatalf("failed to print mermaid: %v", err)
 	}
 }
 
@@ -102,10 +99,14 @@ func buildTables(columns []TableColumn) map[string]*Table {
 
 // attachForeignKeys прикрепляет ключи из keys к таблицам из tables.
 // Колонки ключей не проверяются: должны подаваться уже корректные данные.
+// Ключи добавляются, отсортированные по KeyName.
 func attachForeignKeys(tables map[string]*Table, keys map[string][]ForeignKey) {
 	for tableName, key := range keys {
 		if table, found := tables[tableName]; found {
 			table.ForeignKeys = append(table.ForeignKeys, key...)
+			slices.SortFunc(table.ForeignKeys, func(a, b ForeignKey) int {
+				return strings.Compare(a.KeyName, b.KeyName)
+			})
 		}
 	}
 }
@@ -194,4 +195,57 @@ func getForeignKeys(ctx context.Context, pool *pgxpool.Pool) (map[string][]Forei
 	}
 
 	return keys, nil
+}
+
+func normalizeDataType(typeName string) string {
+	switch typeName {
+	case "character varying":
+		return "varchar"
+	case "timestamp with time zone":
+		return "timestamptz"
+	default:
+		return strings.ReplaceAll(typeName, " ", "_")
+	}
+}
+
+// printMermaid выводит ER-диаграмму в поток.
+// Внешние ключи уже отсортированы в attachForeignKeys, колонки выводятся в порядке таблицы.
+func printMermaid(w io.Writer, tables map[string]*Table) error {
+	_, err := fmt.Fprintln(w, "erDiagram")
+	if err != nil {
+		return err
+	}
+
+	tableNames := make([]string, 0, len(tables))
+	for k := range tables {
+		tableNames = append(tableNames, k)
+	}
+	slices.Sort(tableNames)
+
+	for _, name := range tableNames {
+		table := tables[name]
+
+		for _, fk := range table.ForeignKeys {
+			_, err = fmt.Fprintf(w, "\t%s ||--o{ %s : refs\n", fk.ForeignTable, fk.Table)
+			if err != nil {
+				return err
+			}
+		}
+
+		_, err = fmt.Fprintf(w, "\t%s {\n", table.Name)
+		if err != nil {
+			return err
+		}
+		for _, column := range table.Columns {
+			_, err = fmt.Fprintf(w, "\t\t%s %s\n", normalizeDataType(column.DataType), column.Name)
+			if err != nil {
+				return err
+			}
+		}
+		_, err = fmt.Fprintln(w, "\t}")
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
