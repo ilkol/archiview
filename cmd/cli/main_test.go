@@ -98,8 +98,8 @@ func TestAttachForeignKeys(t *testing.T) {
 			tables: newUsers(),
 			keys: map[string][]ForeignKey{
 				"users": {
-					{Table: "users", Column: "id", ForeignTable: "accounts", ForeignColumn: "id", KeyName: "fk_id"},
-					{Table: "users", Column: "email", ForeignTable: "emails", ForeignColumn: "email", KeyName: "fk_email"},
+					{Table: "users", Columns: []string{"id"}, ForeignTable: "accounts", ForeignColumns: []string{"id"}, KeyName: "fk_id"},
+					{Table: "users", Columns: []string{"email"}, ForeignTable: "emails", ForeignColumns: []string{"email"}, KeyName: "fk_email"},
 				},
 			},
 			want: map[string]*Table{
@@ -110,8 +110,8 @@ func TestAttachForeignKeys(t *testing.T) {
 						{Name: "email", DataType: "character varying"},
 					},
 					ForeignKeys: []ForeignKey{
-						{Table: "users", Column: "email", ForeignTable: "emails", ForeignColumn: "email", KeyName: "fk_email"},
-						{Table: "users", Column: "id", ForeignTable: "accounts", ForeignColumn: "id", KeyName: "fk_id"},
+						{Table: "users", Columns: []string{"email"}, ForeignTable: "emails", ForeignColumns: []string{"email"}, KeyName: "fk_email"},
+						{Table: "users", Columns: []string{"id"}, ForeignTable: "accounts", ForeignColumns: []string{"id"}, KeyName: "fk_id"},
 					},
 				},
 			},
@@ -121,8 +121,8 @@ func TestAttachForeignKeys(t *testing.T) {
 			tables: newUsers(),
 			keys: map[string][]ForeignKey{
 				"accounts": {
-					{Table: "accounts", Column: "email", ForeignTable: "emails", ForeignColumn: "email", KeyName: "fk_email"},
-					{Table: "accounts", Column: "id", ForeignTable: "users", ForeignColumn: "id", KeyName: "fk_id"},
+					{Table: "accounts", Columns: []string{"email"}, ForeignTable: "emails", ForeignColumns: []string{"email"}, KeyName: "fk_email"},
+					{Table: "accounts", Columns: []string{"id"}, ForeignTable: "users", ForeignColumns: []string{"id"}, KeyName: "fk_id"},
 				},
 			},
 			want: newUsers(),
@@ -258,7 +258,7 @@ func TestPrintMermaid(t *testing.T) {
 						{Name: "user_id", DataType: "integer"},
 					},
 					ForeignKeys: []ForeignKey{
-						{KeyName: "fk_orders_user", Table: "orders", Column: "user_id", ForeignTable: "users", ForeignColumn: "id"},
+						{KeyName: "fk_orders_user", Table: "orders", Columns: []string{"user_id"}, ForeignTable: "users", ForeignColumns: []string{"id"}},
 					},
 				},
 			},

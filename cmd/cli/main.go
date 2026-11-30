@@ -21,11 +21,11 @@ type Column struct {
 type ForeignKey struct {
 	KeyName string
 
-	Table  string
-	Column string
+	Table   string
+	Columns []string
 
-	ForeignTable  string
-	ForeignColumn string
+	ForeignTable   string
+	ForeignColumns []string
 }
 
 type Table struct {
@@ -162,33 +162,54 @@ func getForeignKeys(ctx context.Context, pool *pgxpool.Pool) (map[string][]Forei
 
 	rows, err := pool.Query(ctx, `
 	SELECT
-		tc.constraint_name,
-		tc.table_name,
+		kcu.constraint_name,
+		kcu.table_name,
 		kcu.column_name,
 		ccu.table_name AS foreign_table_name,
 		ccu.column_name AS foreign_column_name
-	FROM information_schema.table_constraints AS tc
-	JOIN information_schema.key_column_usage AS kcu
-		ON tc.constraint_name = kcu.constraint_name
-		AND tc.table_schema = kcu.table_schema
-	JOIN information_schema.constraint_column_usage AS ccu
-		ON ccu.constraint_name = tc.constraint_name
-		AND ccu.table_schema = tc.table_schema
-	WHERE tc.constraint_type = 'FOREIGN KEY';`)
+	FROM information_schema.key_column_usage AS kcu
+	JOIN information_schema.referential_constraints AS rc
+		ON rc.constraint_name = kcu.constraint_name
+		AND rc.constraint_schema = kcu.constraint_schema
+	JOIN information_schema.key_column_usage AS ccu
+		ON ccu.constraint_name = rc.unique_constraint_name
+		AND ccu.constraint_schema = rc.unique_constraint_schema
+		AND ccu.ordinal_position = kcu.position_in_unique_constraint
+	WHERE kcu.table_schema = 'public'
+	ORDER BY kcu.constraint_name, kcu.ordinal_position;`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
+	type fkID struct {
+		table string
+		name  string
+	}
+
 	keys := make(map[string][]ForeignKey)
+	index := make(map[fkID]int)
 
 	for rows.Next() {
-		var key ForeignKey
-		err := rows.Scan(&key.KeyName, &key.Table, &key.Column, &key.ForeignTable, &key.ForeignColumn)
-		if err != nil {
+		var name, table, column, foreignTable, foreignColumn string
+		if err := rows.Scan(&name, &table, &column, &foreignTable, &foreignColumn); err != nil {
 			return nil, err
 		}
-		keys[key.Table] = append(keys[key.Table], key)
+
+		id := fkID{table: table, name: name}
+		i, found := index[id]
+		if !found {
+			i = len(keys[table])
+			index[id] = i
+			keys[table] = append(keys[table], ForeignKey{
+				KeyName:      name,
+				Table:        table,
+				ForeignTable: foreignTable,
+			})
+		}
+		fk := &keys[table][i]
+		fk.Columns = append(fk.Columns, column)
+		fk.ForeignColumns = append(fk.ForeignColumns, foreignColumn)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
