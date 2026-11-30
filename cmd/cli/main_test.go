@@ -13,12 +13,12 @@ func TestBuildTables(t *testing.T) {
 	tests := []struct {
 		name    string
 		columns []TableColumn
-		want    map[string]*Table
+		want    Schema
 	}{
 		{
 			name:    "пустой ввод",
 			columns: nil,
-			want:    map[string]*Table{},
+			want:    Schema{},
 		},
 		{
 			name: "два столбца одной таблицы",
@@ -34,7 +34,7 @@ func TestBuildTables(t *testing.T) {
 				{Table: "users", Column: Column{Name: "id", DataType: "integer"}},
 				{Table: "users", Column: Column{Name: "email", DataType: "character varying", IsNullable: true}},
 			},
-			want: map[string]*Table{
+			want: Schema{
 				"users": {
 					Name: "users",
 					Columns: []Column{
@@ -50,7 +50,7 @@ func TestBuildTables(t *testing.T) {
 				{Table: "users", Column: Column{Name: "id", DataType: "integer"}},
 				{Table: "accounts", Column: Column{Name: "email", DataType: "character varying"}},
 			},
-			want: map[string]*Table{
+			want: Schema{
 				"users": {
 					Name: "users",
 					Columns: []Column{
@@ -77,8 +77,8 @@ func TestBuildTables(t *testing.T) {
 	}
 }
 
-func newUsers() map[string]*Table {
-	return map[string]*Table{
+func newUsers() Schema {
+	return Schema{
 		"users": {
 			Name: "users",
 			Columns: []Column{
@@ -93,9 +93,9 @@ func TestAttachForeignKeys(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		tables map[string]*Table
+		tables Schema
 		keys   map[string][]ForeignKey
-		want   map[string]*Table
+		want   Schema
 	}{
 		{
 			name:   "пустой ввод",
@@ -118,7 +118,7 @@ func TestAttachForeignKeys(t *testing.T) {
 					{Table: "users", Columns: []string{"email"}, ForeignTable: "emails", ForeignColumns: []string{"email"}, KeyName: "fk_email"},
 				},
 			},
-			want: map[string]*Table{
+			want: Schema{
 				"users": {
 					Name: "users",
 					Columns: []Column{
@@ -207,7 +207,7 @@ var update = flag.Bool("update", false, "перезаписать golden-фай�
 func TestPrintMermaidGolden(t *testing.T) {
 	tests := []struct {
 		name   string
-		tables map[string]*Table
+		tables Schema
 		file   string
 	}{
 		{
@@ -251,8 +251,8 @@ func TestPrintMermaidGolden(t *testing.T) {
 }
 
 // newKeyedSchema — таблицы с первичным, внешним и уникальным ключом.
-func newKeyedSchema() map[string]*Table {
-	return map[string]*Table{
+func newKeyedSchema() Schema {
+	return Schema{
 		"users": {
 			Name: "users",
 			Columns: []Column{
@@ -283,7 +283,7 @@ func newKeyedSchema() map[string]*Table {
 func TestPrintMermaid(t *testing.T) {
 	tests := []struct {
 		name   string
-		tables map[string]*Table
+		tables Schema
 		want   string
 	}{
 		{
@@ -302,7 +302,7 @@ func TestPrintMermaid(t *testing.T) {
 		},
 		{
 			name: "таблицы выводятся по имени",
-			tables: map[string]*Table{
+			tables: Schema{
 				"users":    {Name: "users", Columns: []Column{{Name: "id", DataType: "integer"}}},
 				"accounts": {Name: "accounts", Columns: []Column{{Name: "id", DataType: "integer"}}},
 			},
@@ -316,7 +316,7 @@ func TestPrintMermaid(t *testing.T) {
 		},
 		{
 			name: "связь выводится перед дочерней таблицей",
-			tables: map[string]*Table{
+			tables: Schema{
 				"users": {Name: "users", Columns: []Column{{Name: "id", DataType: "integer"}}},
 				"orders": {
 					Name: "orders",
@@ -355,7 +355,7 @@ func TestPrintMermaid(t *testing.T) {
 		},
 		{
 			name: "необязательная связь по nullable-колонке",
-			tables: map[string]*Table{
+			tables: Schema{
 				"users": {Name: "users", Columns: []Column{{Name: "id", DataType: "integer"}}, PrimaryKey: []string{"id"}},
 				"orders": {
 					Name: "orders",
@@ -385,7 +385,7 @@ func TestPrintMermaid(t *testing.T) {
 		},
 		{
 			name: "связь один к одному по уникальному ключу",
-			tables: map[string]*Table{
+			tables: Schema{
 				"users": {Name: "users", Columns: []Column{{Name: "id", DataType: "integer"}}, PrimaryKey: []string{"id"}},
 				"profiles": {
 					Name: "profiles",
@@ -416,7 +416,7 @@ func TestPrintMermaid(t *testing.T) {
 		},
 		{
 			name: "составной ключ: колонка одновременно PK и FK",
-			tables: map[string]*Table{
+			tables: Schema{
 				"stock": {
 					Name: "stock",
 					Columns: []Column{
@@ -454,7 +454,7 @@ func TestPrintMermaid(t *testing.T) {
 		},
 		{
 			name: "колонка вне составного ключа не помечается",
-			tables: map[string]*Table{
+			tables: Schema{
 				"items": {
 					Name: "items",
 					Columns: []Column{

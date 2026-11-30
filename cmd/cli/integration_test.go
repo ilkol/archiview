@@ -14,7 +14,7 @@ func testPool(t *testing.T) *pgxpool.Pool {
 
 	dsn := os.Getenv("ARCHIVIEW_TEST_DSN")
 	if dsn == "" {
-		t.Skip("ARCHIVIEW_TEST_DSN не задан")
+		t.Skip("ARCHIVIEW_TEST_DSN РЅРµ Р·Р°РґР°РЅ")
 	}
 
 	pool, err := pgxpool.New(context.Background(), dsn)
@@ -42,7 +42,7 @@ func createTestTables(t *testing.T, pool *pgxpool.Pool, drop, ddl string) {
 	}
 }
 
-func TestGetTablesListCompositeForeignKey(t *testing.T) {
+func TestLoadSchemaCompositeForeignKey(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
 
@@ -59,13 +59,13 @@ func TestGetTablesListCompositeForeignKey(t *testing.T) {
 			FOREIGN KEY (order_id, product_id) REFERENCES stock (order_id, product_id)
 		);`)
 
-	tables, err := getTablesList(ctx, pool)
+	tables, err := loadSchema(ctx, pool)
 	if err != nil {
 		t.Fatal(err)
 	}
 	orderItems, found := tables["order_items"]
 	if !found {
-		t.Fatal("таблица order_items не найдена")
+		t.Fatal("С‚Р°Р±Р»РёС†Р° order_items РЅРµ РЅР°Р№РґРµРЅР°")
 	}
 
 	want := []ForeignKey{{
@@ -110,11 +110,11 @@ func TestGetAllColumnsNullable(t *testing.T) {
 		"amount": true,
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("nullable по колонкам = %v, want %v", got, want)
+		t.Errorf("nullable РїРѕ РєРѕР»РѕРЅРєР°Рј = %v, want %v", got, want)
 	}
 }
 
-func TestGetTablesListKeys(t *testing.T) {
+func TestLoadSchemaKeys(t *testing.T) {
 	ctx := context.Background()
 	pool := testPool(t)
 
@@ -129,13 +129,13 @@ func TestGetTablesListKeys(t *testing.T) {
 			CONSTRAINT uq_c UNIQUE (c)
 		);`)
 
-	tables, err := getTablesList(ctx, pool)
+	tables, err := loadSchema(ctx, pool)
 	if err != nil {
 		t.Fatal(err)
 	}
 	table, found := tables["keyed_columns"]
 	if !found {
-		t.Fatal("таблица keyed_columns не найдена")
+		t.Fatal("С‚Р°Р±Р»РёС†Р° keyed_columns РЅРµ РЅР°Р№РґРµРЅР°")
 	}
 
 	if want := []string{"a", "b"}; !reflect.DeepEqual(table.PrimaryKey, want) {
