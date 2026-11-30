@@ -29,6 +29,22 @@ func TestBuildTables(t *testing.T) {
 			want: newUsers(),
 		},
 		{
+			name: "признак nullable сохраняется",
+			columns: []TableColumn{
+				{Table: "users", Column: Column{Name: "id", DataType: "integer"}},
+				{Table: "users", Column: Column{Name: "email", DataType: "character varying", IsNullable: true}},
+			},
+			want: map[string]*Table{
+				"users": {
+					Name: "users",
+					Columns: []Column{
+						{Name: "id", DataType: "integer"},
+						{Name: "email", DataType: "character varying", IsNullable: true},
+					},
+				},
+			},
+		},
+		{
 			name: "два столбца разных таблицы",
 			columns: []TableColumn{
 				{Table: "users", Column: Column{Name: "id", DataType: "integer"}},

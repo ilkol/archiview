@@ -14,8 +14,9 @@ import (
 )
 
 type Column struct {
-	Name     string
-	DataType string
+	Name       string
+	DataType   string
+	IsNullable bool
 }
 
 type ForeignKey struct {
@@ -132,7 +133,8 @@ func getAllColumns(ctx context.Context, pool *pgxpool.Pool) ([]TableColumn, erro
 	SELECT 
 		table_name, 
 		column_name, 
-		data_type
+		data_type,
+		is_nullable = 'YES'
 	FROM information_schema.columns
 	WHERE table_schema = 'public'
 	ORDER BY table_name, ordinal_position`)
@@ -145,7 +147,7 @@ func getAllColumns(ctx context.Context, pool *pgxpool.Pool) ([]TableColumn, erro
 
 	for rows.Next() {
 		var column TableColumn
-		err := rows.Scan(&column.Table, &column.Name, &column.DataType)
+		err := rows.Scan(&column.Table, &column.Name, &column.DataType, &column.IsNullable)
 		if err != nil {
 			return nil, err
 		}
@@ -258,7 +260,17 @@ func printMermaid(w io.Writer, tables map[string]*Table) error {
 			return err
 		}
 		for _, column := range table.Columns {
-			_, err = fmt.Fprintf(w, "\t\t%s %s\n", normalizeDataType(column.DataType), column.Name)
+			_, err = fmt.Fprintf(w, "\t\t%s", normalizeDataType(column.DataType))
+			if err != nil {
+				return err
+			}
+			if column.IsNullable {
+				_, err = fmt.Fprint(w, "?")
+				if err != nil {
+					return err
+				}
+			}
+			_, err = fmt.Fprintf(w, " %s\n", column.Name)
 			if err != nil {
 				return err
 			}

@@ -9,20 +9,27 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestGetTablesListCompositeForeignKey(t *testing.T) {
+func testPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+
 	dsn := os.Getenv("ARCHIVIEW_TEST_DSN")
 	if dsn == "" {
 		t.Skip("ARCHIVIEW_TEST_DSN не задан")
 	}
 
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := pgxpool.New(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
 
-	const drop = `DROP TABLE IF EXISTS order_items, stock`
+	return pool
+}
+
+func createTestTables(t *testing.T, pool *pgxpool.Pool, drop, ddl string) {
+	t.Helper()
+
+	ctx := context.Background()
 	if _, err := pool.Exec(ctx, drop); err != nil {
 		t.Fatal(err)
 	}
@@ -30,20 +37,27 @@ func TestGetTablesListCompositeForeignKey(t *testing.T) {
 		pool.Exec(ctx, drop)
 	})
 
-	_, err = pool.Exec(ctx, `
-	CREATE TABLE stock (
-		order_id   int,
-		product_id int,
-		PRIMARY KEY (order_id, product_id)
-	);
-	CREATE TABLE order_items (
-		order_id   int,
-		product_id int,
-		FOREIGN KEY (order_id, product_id) REFERENCES stock (order_id, product_id)
-	);`)
-	if err != nil {
+	if _, err := pool.Exec(ctx, ddl); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestGetTablesListCompositeForeignKey(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+
+	createTestTables(t, pool,
+		`DROP TABLE IF EXISTS order_items, stock`,
+		`CREATE TABLE stock (
+			order_id   int,
+			product_id int,
+			PRIMARY KEY (order_id, product_id)
+		);
+		CREATE TABLE order_items (
+			order_id   int,
+			product_id int,
+			FOREIGN KEY (order_id, product_id) REFERENCES stock (order_id, product_id)
+		);`)
 
 	tables, err := getTablesList(ctx, pool)
 	if err != nil {
@@ -63,5 +77,39 @@ func TestGetTablesListCompositeForeignKey(t *testing.T) {
 	}}
 	if !reflect.DeepEqual(orderItems.ForeignKeys, want) {
 		t.Errorf("ForeignKeys = %#v, want %#v", orderItems.ForeignKeys, want)
+	}
+}
+
+func TestGetAllColumnsNullable(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+
+	createTestTables(t, pool,
+		`DROP TABLE IF EXISTS nullable_columns`,
+		`CREATE TABLE nullable_columns (
+			id     int NOT NULL,
+			note   text,
+			amount numeric(10,2)
+		);`)
+
+	columns, err := getAllColumns(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := make(map[string]bool)
+	for _, column := range columns {
+		if column.Table == "nullable_columns" {
+			got[column.Name] = column.IsNullable
+		}
+	}
+
+	want := map[string]bool{
+		"id":     false,
+		"note":   true,
+		"amount": true,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("nullable по колонкам = %v, want %v", got, want)
 	}
 }
